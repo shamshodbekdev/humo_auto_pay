@@ -21,6 +21,10 @@ Real notifications from @HUMOcardbot (Uzbek interface) look like this::
     📍 oplata                              incoming transfer
     ...
 
+The same fields may also arrive flattened onto one line, separated by ``|``::
+
+    To'ldirish | + 58,200.00 UZS | 15:55 27.11.2026 | Karta: ****7349
+
 Russian and English interfaces use the same layout with translated headers,
 so the parser relies on emoji markers, keywords and generic patterns rather
 than one rigid template.
@@ -169,7 +173,11 @@ def parse_message(text: Optional[str]) -> Optional[ParsedNotification]:
     if not text or not text.strip():
         return None
 
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    # Notifications are usually one field per line, but some clients and forwarders
+    # flatten them to a single line with " | " between fields. Treat both separators
+    # alike so each field is classified on its own (a balance field must not turn the
+    # whole message into a "balance line").
+    lines = [seg.strip() for seg in re.split(r"[\r\n|]+", text) if seg.strip()]
     lowered = text.lower()
 
     amount: Optional[Decimal] = None

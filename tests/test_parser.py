@@ -169,3 +169,53 @@ def test_card_digits_not_taken_as_amount():
     assert n is not None
     assert n.card_last4 == "4321"
     assert n.amount == Decimal("10000.00")
+
+
+# --- single-line format ("field | field | ...") ------------------------------
+
+SINGLE_LINE_CREDIT = "To'ldirish | + 58,200.00 UZS | 15:55 27.11.2026 | Karta: ****7349"
+
+SINGLE_LINE_FULL = (
+    "🎉 To'ldirish | ➕ 250.000,00 UZS | 📍 UB Visa to Humo P2P> | "
+    "💳 HUMOCARD *1111 | 🕓 15:55 27.11.2026 | 💰 412.350,00 UZS"
+)
+
+
+def test_single_line_credit():
+    n = parse_message(SINGLE_LINE_CREDIT)
+    assert n is not None
+    assert n.type is TransactionType.CREDIT
+    assert n.amount == Decimal("58200.00")
+    assert n.currency == "UZS"
+    assert n.card_last4 == "7349"
+    assert n.performed_at == datetime(2026, 11, 27, 15, 55)
+
+
+def test_single_line_with_balance_keeps_amount_and_balance_apart():
+    n = parse_message(SINGLE_LINE_FULL)
+    assert n is not None
+    assert n.type is TransactionType.CREDIT
+    assert n.amount == Decimal("250000.00")
+    assert n.balance == Decimal("412350.00")
+    assert n.card_last4 == "1111"
+    assert n.card_brand == "HUMOCARD"
+    assert n.description == "UB Visa to Humo P2P>"
+
+
+def test_single_line_matches_multi_line_equivalent():
+    multi = SINGLE_LINE_FULL.replace(" | ", "\n")
+    assert parse_message(SINGLE_LINE_FULL) == parse_message(multi)
+
+
+def test_single_line_payment_with_fee_is_debit():
+    n = parse_message("💸 To'lov | ➖ 120.000,00 UZS | ⚠️ Komissiya: 1.200,00 UZS | 💳 VISA *3333")
+    assert n is not None
+    assert n.type is TransactionType.DEBIT
+    assert n.amount == Decimal("120000.00")
+    assert n.fee == Decimal("1200.00")
+
+
+def test_single_line_reversal_is_not_a_credit():
+    n = parse_message("❌ Karta amaliyotlarini bekor qilish | ➕ 41.250,00 UZS | 💳 HUMOCARD *1111")
+    assert n is not None
+    assert n.type is TransactionType.REVERSAL
