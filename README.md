@@ -69,8 +69,8 @@ which order it belongs to.
 
 - **Async-first** — built on Telethon and `asyncio`; runs in the same event loop as your bot.
 - **Two integration styles** — a global `callback` for every payment, and `await wait_for_payment(amount, card, timeout)` for per-order flows.
-- **Robust parser** — understands Russian, Uzbek (Latin) and English notifications, different number formats (`150 000.00`, `1,250,000.50`, `75 500,50`) and both `*1234` and `9860****1234` card masks.
-- **Only real income** — debits (purchases, withdrawals), unknown cards, duplicate and non-transaction messages are filtered out.
+- **Robust parser** — understands Russian, Uzbek (Latin) and English notifications, the bot's real number format (`250.000,00`) as well as `150 000.00` and `1,250,000.50` and both `*1234` and `9860****1234` card masks.
+- **Only real income**: payments, withdrawals, **cancelled-operation refunds** (which also carry `➕`), unknown cards, duplicate and non-transaction messages are filtered out.
 - **Typed models** — `Transaction` and `Card` dataclasses with `Decimal` amounts (no floating point errors with money).
 - **Safe callbacks** — exceptions inside your callback are logged and never stop the listener.
 - **Clear errors** — `SessionError`, `CardNotFoundError`, `InvalidCardError`, `ClientNotStartedError`.
@@ -156,7 +156,7 @@ async def main() -> None:
         api_hash=os.environ["API_HASH"],
         session_name="humo_auto_pay",
         cards=[
-            "9860 1234 5678 1234",                       # plain string
+            "9860 1234 5678 1234",                            # plain string
             {"number": "9860876543215678", "label": "Shop"},  # dict with a label
         ],
     )
@@ -304,6 +304,7 @@ async with HumoAutoPay(api_id, api_hash, cards=[CARD]) as humo:
 | `type` | `TransactionType` | `TransactionType.CREDIT` |
 | `description` | `str \| None` | `"HUMO P2P>TASHKENT"` |
 | `balance` | `Decimal \| None` | Card balance after the operation |
+| `fee` | `Decimal \| None` | Commission, if the bot reported one |
 | `performed_at` | `datetime \| None` | Time printed in the notification |
 | `received_at` | `datetime` | When the library processed it |
 | `message_id` | `int \| None` | Telegram message ID |
@@ -336,23 +337,38 @@ if n and n.type.value == "credit":
 
 ## Supported message formats
 
-Notifications are recognised by emoji markers, keywords and generic patterns,
-so small wording changes do not break parsing. Examples that are covered by the
-test-suite:
+The parser is built and tested against real @HUMOcardbot notifications.
+The bot uses one fixed layout, with `.` for thousands and `,` for decimals:
 
 ```text
-🎉 Пополнение                     ✅ Kartaga to'ldirish
-➕ 150 000.00 UZS                 + 75 500,50 so'm
-📍 HUMO P2P>TASHKENT              📍 UZCARD-HUMO P2P
-💳 HUMOCARD *1234                 💳 9860****5678
-🕓 14:05 27.11.26                 🕓 09:30 01.12.2026
-💰 1 250 000.00 UZS               💰 Balans: 500 000,00 so'm
+🎉 To'ldirish                 💸 To'lov                    ❌ Karta amaliyotlarini bekor qilish
+➕ 250.000,00 UZS             ➖ 120.000,00 UZS            ➕ 41.250,00 UZS
+📍 UB Visa to Humo P2P>       ⚠️ Komissiya: 0,00 UZS       📍 oplata
+💳 HUMOCARD *1111             📍 AO PAYNET S KART NA       💳 HUMOCARD *4444
+🕓 15:55 27.11.2026           💳 VISA *3333                🕓 00:56 27.11.2026
+💰 412.350,00 UZS             🕓 22:37 26.11.2026          💰 131.405,20 UZS
+                              💰 98.215,40 UZS
 ```
 
-A notification is treated as an incoming payment when the amount carries a
-`+`/`➕` sign or the text contains a top-up keyword (`Пополнение`, `Поступление`,
-`To'ldirish`, `Kirim`, …) and no spending keyword. If you encounter a format
-that is not recognised, please open an issue with an anonymised sample.
+| Notification | Parsed as | Reported as a payment? |
+|---|---|---|
+| `🎉 To'ldirish` / `Пополнение` with `➕` | `TransactionType.CREDIT` | **Yes** (if the card is registered) |
+| `💸 To'lov` / `🏧` cash withdrawal with `➖` | `TransactionType.DEBIT` | No |
+| `❌ Karta amaliyotlarini bekor qilish` (cancelled operation) with `➕` | `TransactionType.REVERSAL` | **No.** It is a refund of an earlier purchase, even though it has a `➕` sign |
+| Menus, greetings, ads | `None` | No |
+
+What gets extracted from each line:
+
+- `💰` line → `balance`, never the amount.
+- `⚠️ Komissiya` line → `fee`, never the amount.
+- `💳 HUMOCARD *1111` → `card_last4 = "1111"` and `card_brand = "HUMOCARD"` (`VISA`, `UZCARD`, … also work).
+- `📍` line → `description` (the bot cuts it to 20 characters).
+- `🕓` line → `performed_at`, as a naive `datetime` in the bot's local time (Tashkent, UTC+5).
+
+Russian and English headers, space or comma thousands separators
+(`150 000.00`, `1,250,000.50`), a plain `+` sign and full masks such as
+`9860****5678` are handled too. If you find a format that isn't recognised,
+please open an issue with an anonymised sample.
 
 ## Logging
 

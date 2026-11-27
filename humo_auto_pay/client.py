@@ -334,6 +334,7 @@ class HumoAutoPay:
             type=parsed.type,
             description=parsed.description,
             balance=parsed.balance,
+            fee=parsed.fee,
             performed_at=parsed.performed_at,
             message_id=message_id,
             raw_text=text,

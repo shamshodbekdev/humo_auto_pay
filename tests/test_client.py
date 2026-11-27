@@ -13,8 +13,19 @@ from humo_auto_pay import (
     InvalidCardError,
 )
 
-CREDIT = "Пополнение\n➕ {amount} UZS\n💳 HUMOCARD *{last4}\n💰 1 000 000.00 UZS"
-DEBIT = "Оплата\n➖ {amount} UZS\n💳 HUMOCARD *{last4}"
+# Same layout as real @HUMOcardbot notifications.
+CREDIT = (
+    "🎉 To'ldirish\n➕ {amount} UZS\n📍 HAMKOR P2P HUMO2HUMO\n"
+    "💳 HUMOCARD *{last4}\n🕓 14:05 27.11.2026\n💰 88.400,00 UZS"
+)
+DEBIT = (
+    "💸 To'lov\n➖ {amount} UZS\n📍 BEEPUL P2P>UZ\n"
+    "💳 HUMOCARD *{last4}\n🕓 14:12 27.11.2026\n💰 50.931,94 UZS"
+)
+REVERSAL = (
+    "❌ Karta amaliyotlarini bekor qilish\n➕ {amount} UZS\n📍 oplata\n"
+    "💳 HUMOCARD *{last4}\n🕓 00:56 27.11.2026\n💰 131.405,20 UZS"
+)
 
 
 def make_client(cards=("9860 0000 0000 1234",)):
@@ -49,12 +60,13 @@ def test_callback_receives_matching_payment():
 
     async def scenario():
         humo._callback = received.append
-        tx = await humo.process_text(CREDIT.format(amount="50 000.00", last4="1234"), message_id=1)
+        tx = await humo.process_text(CREDIT.format(amount="50.000,00", last4="1234"), message_id=1)
         assert tx is not None
-        # Debits, foreign cards and duplicate messages are ignored.
-        await humo.process_text(DEBIT.format(amount="50 000.00", last4="1234"), message_id=2)
-        await humo.process_text(CREDIT.format(amount="50 000.00", last4="9999"), message_id=3)
-        await humo.process_text(CREDIT.format(amount="50 000.00", last4="1234"), message_id=1)
+        # Debits, reversals, foreign cards and duplicate messages are ignored.
+        await humo.process_text(DEBIT.format(amount="50.000,00", last4="1234"), message_id=2)
+        await humo.process_text(REVERSAL.format(amount="50.000,00", last4="1234"), message_id=4)
+        await humo.process_text(CREDIT.format(amount="50.000,00", last4="9999"), message_id=3)
+        await humo.process_text(CREDIT.format(amount="50.000,00", last4="1234"), message_id=1)
 
     run(scenario())
     assert len(received) == 1
@@ -71,7 +83,7 @@ def test_callback_errors_are_swallowed():
 
     async def scenario():
         humo._callback = boom
-        return await humo.process_text(CREDIT.format(amount="1 000", last4="1234"))
+        return await humo.process_text(CREDIT.format(amount="1.000,00", last4="1234"))
 
     assert run(scenario()) is not None
 
@@ -83,8 +95,11 @@ def test_wait_for_payment_exact_amount():
         humo._running = True
         waiter = asyncio.ensure_future(humo.wait_for_payment("50017", card="1234", timeout=1))
         await asyncio.sleep(0)
-        await humo.process_text(CREDIT.format(amount="50 000.00", last4="1234"))
-        await humo.process_text(CREDIT.format(amount="50 017.00", last4="1234"))
+        # A reversal with the same amount must not satisfy the waiter.
+        await humo.process_text(REVERSAL.format(amount="50.017,00", last4="1234"))
+        await humo.process_text(CREDIT.format(amount="50.000,00", last4="1234"))
+        assert not waiter.done()
+        await humo.process_text(CREDIT.format(amount="50.017,00", last4="1234"))
         return await waiter
 
     tx = run(scenario())

@@ -1,17 +1,29 @@
 """Parser for HUMO card notification messages.
 
-The official HUMO bot sends notifications that look roughly like this::
+Real notifications from @HUMOcardbot (Uzbek interface) look like this::
 
-    🎉 Пополнение
-    ➕ 150 000.00 UZS
-    📍 HUMO P2P>TASHKENT
-    💳 HUMOCARD *1234
-    🕓 14:05 27.11.26
-    💰 1 250 000.00 UZS
+    🎉 To'ldirish                       ← incoming transfer
+    ➕ 250.000,00 UZS                   ← amount: "." thousands, "," decimals
+    📍 UB Visa to Humo P2P>             ← counterparty, cut to 20 chars
+    💳 HUMOCARD *1111                   ← card brand + last 4 digits
+    🕓 15:55 27.11.2026                 ← local (Tashkent) time
+    💰 412.350,00 UZS                   ← balance after the operation
 
-The exact wording differs between languages (Russian, Uzbek, English) and
-between app versions, so the parser relies on a combination of emoji markers,
-keywords and generic patterns rather than one rigid template.
+    💸 To'lov                           ← outgoing payment
+    ➖ 120.000,00 UZS
+    ⚠️ Komissiya: 0,00 UZS              ← optional fee line
+    📍 AO PAYNET S KART NA
+    💳 VISA *3333
+    ...
+
+    ❌ Karta amaliyotlarini bekor qilish ← a cancelled payment returned to
+    ➕ 41.250,00 UZS                       the card: has "➕" but is NOT an
+    📍 oplata                              incoming transfer
+    ...
+
+Russian and English interfaces use the same layout with translated headers,
+so the parser relies on emoji markers, keywords and generic patterns rather
+than one rigid template.
 """
 
 from __future__ import annotations
@@ -33,12 +45,29 @@ AMOUNT_RE = re.compile(
 CARD_RE = re.compile(
     r"(?:\d{4,6}[*xX•·]+|[*xX•·]{1,}\s?)(?P<last4>\d{4})\b"
 )
+CARD_BRAND_RE = re.compile(
+    r"(?P<brand>HUMOCARD|HUMO|UZCARD|VISA|MASTERCARD|MIR|UNIONPAY)\s*(?:\d{4,6})?[*xX•·]",
+    re.IGNORECASE,
+)
 DATETIME_RE = re.compile(
     r"(?P<time>\d{1,2}:\d{2}(?::\d{2})?)\s+(?P<date>\d{2}[./]\d{2}[./]\d{2,4})"
     r"|(?P<date2>\d{2}[./]\d{2}[./]\d{2,4})\s+(?P<time2>\d{1,2}:\d{2}(?::\d{2})?)"
 )
 
+# Checked first: a reversal carries "➕" but must never count as a payment.
+REVERSAL_MARKERS: Tuple[str, ...] = (
+    "❌",
+    "bekor qilish",
+    "bekor qilindi",
+    "отмена",
+    "отменена",
+    "возврат",
+    "cancel",
+    "reversal",
+    "refund",
+)
 CREDIT_MARKERS: Tuple[str, ...] = (
+    "🎉",
     "➕",
     "пополнение",
     "поступление",
@@ -59,6 +88,8 @@ CREDIT_MARKERS: Tuple[str, ...] = (
     "credit",
 )
 DEBIT_MARKERS: Tuple[str, ...] = (
+    "💸",
+    "🏧",
     "➖",
     "списание",
     "оплата",
@@ -70,6 +101,7 @@ DEBIT_MARKERS: Tuple[str, ...] = (
     "to‘lov",
     "chiqim",
     "yechib",
+    "yechish",
     "xarid",
     "payment",
     "purchase",
@@ -77,6 +109,7 @@ DEBIT_MARKERS: Tuple[str, ...] = (
     "debit",
 )
 BALANCE_MARKERS: Tuple[str, ...] = ("💰", "баланс", "остаток", "balans", "qoldiq", "balance")
+FEE_MARKERS: Tuple[str, ...] = ("komissiya", "комиссия", "commission", "fee")
 DESCRIPTION_MARKERS: Tuple[str, ...] = ("📍", "🏪", "🏬")
 
 
@@ -143,17 +176,23 @@ def parse_message(text: Optional[str]) -> Optional[ParsedNotification]:
     currency: Optional[str] = None
     sign: Optional[str] = None
     balance: Optional[Decimal] = None
+    fee: Optional[Decimal] = None
     description: Optional[str] = None
     card_last4: Optional[str] = None
+    card_brand: Optional[str] = None
 
     for line in lines:
         low = line.lower()
         is_balance_line = _contains(low, BALANCE_MARKERS)
+        is_fee_line = _contains(low, FEE_MARKERS)
 
         if card_last4 is None:
             card_match = CARD_RE.search(line)
             if card_match:
                 card_last4 = card_match.group("last4")
+                brand_match = CARD_BRAND_RE.search(line)
+                if brand_match:
+                    card_brand = brand_match.group("brand").upper()
 
         if description is None and _contains(line, DESCRIPTION_MARKERS):
             description = re.sub(r"^[^\w]+", "", line).strip() or None
@@ -169,6 +208,9 @@ def parse_message(text: Optional[str]) -> Optional[ParsedNotification]:
         if is_balance_line:
             if balance is None:
                 balance = value
+        elif is_fee_line:
+            if fee is None:
+                fee = value
         elif amount is None:
             amount = value
             currency = _normalise_currency(amount_match.group("cur"))
@@ -177,7 +219,10 @@ def parse_message(text: Optional[str]) -> Optional[ParsedNotification]:
     if amount is None or currency is None:
         return None
 
-    if sign in {"+", "➕"}:
+    header = lines[0].lower()
+    if _contains(header, REVERSAL_MARKERS):
+        tx_type = TransactionType.REVERSAL
+    elif sign in {"+", "➕"}:
         tx_type = TransactionType.CREDIT
     elif sign in {"-", "−", "➖"}:
         tx_type = TransactionType.DEBIT
@@ -193,8 +238,10 @@ def parse_message(text: Optional[str]) -> Optional[ParsedNotification]:
         amount=amount,
         currency=currency,
         card_last4=card_last4,
+        card_brand=card_brand,
         description=description,
         balance=balance,
+        fee=fee,
         performed_at=_parse_datetime(text),
     )
 

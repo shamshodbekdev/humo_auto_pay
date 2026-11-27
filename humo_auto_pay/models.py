@@ -23,6 +23,13 @@ class TransactionType(str, Enum):
     DEBIT = "debit"
     """Money was spent or sent."""
 
+    REVERSAL = "reversal"
+    """A cancelled card operation was returned to the card.
+
+    The bot shows these with a ``➕`` sign, but they are refunds of an earlier
+    payment, not incoming transfers, so they are never reported as payments.
+    """
+
     UNKNOWN = "unknown"
 
 
@@ -86,8 +93,10 @@ class ParsedNotification:
     amount: Decimal
     currency: str
     card_last4: Optional[str] = None
+    card_brand: Optional[str] = None
     description: Optional[str] = None
     balance: Optional[Decimal] = None
+    fee: Optional[Decimal] = None
     performed_at: Optional[datetime] = None
 
 
@@ -101,6 +110,7 @@ class Transaction:
     type: TransactionType = TransactionType.CREDIT
     description: Optional[str] = None
     balance: Optional[Decimal] = None
+    fee: Optional[Decimal] = None
     performed_at: Optional[datetime] = None
     message_id: Optional[int] = None
     received_at: datetime = field(default_factory=datetime.now)
@@ -120,6 +130,7 @@ class Transaction:
             "type": self.type.value,
             "description": self.description,
             "balance": str(self.balance) if self.balance is not None else None,
+            "fee": str(self.fee) if self.fee is not None else None,
             "performed_at": self.performed_at.isoformat() if self.performed_at else None,
             "message_id": self.message_id,
             "received_at": self.received_at.isoformat(),
