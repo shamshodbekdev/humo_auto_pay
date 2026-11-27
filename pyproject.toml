@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "humo_auto_pay"
+version = "0.1.0"
+description = "Automatic HUMO card payment detection for Python apps and Telegram bots, powered by Telethon."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Shamshodbek", email = "shamshodbekdev@gmail.com" }]
+requires-python = ">=3.8"
+keywords = ["humo", "payments", "telegram", "telethon", "uzbekistan", "aiogram", "auto-pay"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: AsyncIO",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Communications :: Chat",
+    "Topic :: Office/Business :: Financial",
+    "Typing :: Typed",
+]
+dependencies = ["telethon>=1.28"]
+
+[project.optional-dependencies]
+dotenv = ["python-dotenv>=1.0"]
+dev = ["pytest>=7.0", "python-dotenv>=1.0"]
+
+[project.urls]
+Homepage = "https://github.com/shamshodbekdev/humo_auto_pay"
+Repository = "https://github.com/shamshodbekdev/humo_auto_pay"
+Issues = "https://github.com/shamshodbekdev/humo_auto_pay/issues"
+
+[tool.setuptools.packages.find]
+include = ["humo_auto_pay*"]
+
+[tool.setuptools.package-data]
+humo_auto_pay = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
