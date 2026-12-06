@@ -63,7 +63,7 @@ Customer ──transfer──▶ Your HUMO card
 The recommended pattern for shops and bots is **unique amounts**: instead of
 asking every customer for `50 000 UZS`, ask for `50 017 UZS`, `50 342 UZS`, …
 When a transfer with exactly that amount reaches the expected card, you know
-which order it belongs to.
++which order it belongs to.
 
 ## Features
 
@@ -429,3 +429,12 @@ use it responsibly.
 ## License
 
 [MIT](LICENSE) © Shamshodbek
+
+---
+
+## Contributing
+Contributions, issues, and feature requests are welcome! 
+Feel free to check the [issues page](https://github.com/shamshodbekdev/humo_auto_pay/issues).
+
+## License
+This project is [MIT](https://choosealicense.com/licenses/mit/) licensed.
